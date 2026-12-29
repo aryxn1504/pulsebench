@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PulseBench — Real-Time Voice Mock Interviewer</title>
+  <style>
+    :root {
+      --bg: #000000; --panel: #0a0a0c; --panel2: #121216;
+      --ink: #fafafa; --muted: #a1a1aa; --line: #27272a;
+      --accent: #2ef2c8; --blue: #60a5fa; --amber: #fbbf24; --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .wrap { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding: 24px 0 54px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; border: 1px solid var(--accent); color: var(--accent); font-weight: 700; font-size: 13px; background: #07211c; }
+    h1 { font-size: 20px; margin: 0; letter-spacing: -.03em; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; color: var(--muted); }
+    .pill b { color: var(--accent); }
+    .grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 18px; align-items: start; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--accent); margin: 0 0 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .btn { border: 1px solid var(--line); background: var(--panel2); color: var(--ink); border-radius: 8px; padding: 8px 13px; font: 600 12.5px/1 inherit; cursor: pointer; }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: var(--accent); color: #000; border-color: transparent; }
+    .btn.danger { border-color: #f8717166; color: var(--red); }
+    select, textarea { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+    textarea { width: 100%; min-height: 70px; resize: vertical; }
+    .kv { display: flex; justify-content: space-between; padding: 7px 10px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); font-size: 12.5px; margin-top: 6px; }
+    .kv b { color: var(--accent); }
+    .msg { padding: 10px 12px; border-radius: 9px; background: var(--panel2); border: 1px solid var(--line); margin-top: 8px; font-size: 13.5px; }
+    .msg b { color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+    .hint { font-size: 12px; color: var(--muted); }
+    .bar-wrap { height: 10px; background: var(--panel2); border-radius: 999px; overflow: hidden; display: flex; margin: 10px 0 6px; border: 1px solid var(--line); }
+    @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo mono">PB</div>
+        <div>
+          <h1>PulseBench</h1>
+          <div class="sub">Real-Time Voice Mock Interviewer · WebSockets · VAD + Barge-In · Latency Waterfall</div>
+        </div>
+      </div>
+      <div class="pills mono">
+        <span class="pill">ws: <b id="pWs">connecting</b></span>
+        <span class="pill">turn latency: <b id="pMs">0 ms</b></span>
+        <span class="pill">score: <b id="pScore">0.0 / 10</b></span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;">
+            <h2 class="mono" style="margin:0;">01 / Live Interview Stream</h2>
+            <select id="trackSel" onchange="changeTrack()">
+              <option value="aiml">Track: AI/ML Engineer</option>
+              <option value="backend">Track: Backend Systems</option>
+              <option value="fullstack">Track: Full-Stack TS</option>
+            </select>
+          </div>
+          <div id="transcript" style="max-height:280px;overflow-y:auto;"></div>
+          <textarea id="ansBox" placeholder="Speak via Mic or type/simulate an engineering answer..." style="margin-top:10px;">We combine BM25 sparse scores with dense cosine embeddings using Reciprocal Rank Fusion (RRF), then rerank top candidates with cross-signal overlap for high recall.</textarea>
+          <div class="row" style="margin-top:10px;">
+            <button class="btn primary" onclick="sendAnswer()">Send Turn</button>
+            <button class="btn" id="btnMic" onclick="toggleMic()">Speak (Web Speech Mic)</button>
+            <button class="btn danger" onclick="triggerBargeIn()">Barge-In Interrupt</button>
+          </div>
+          <div class="hint mono" id="micHint">Supports live browser Web Speech + speechSynthesis TTS, or instant simulated turns over /ws/interview.</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2 class="mono">02 / Latency Waterfall (Latest Turn)</h2>
+          <div class="bar-wrap" id="wfBar"></div>
+          <div id="wfDetails" class="hint">Waiting for first turn...</div>
+        </div>
+
+        <div class="card">
+          <h2 class="mono">03 / End-of-Call Rubric Scorecard</h2>
+          <div id="rubricBox" class="hint">Answer a turn to populate scorecard...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let ws = null;
+    let recog = null;
+
+    function addMsg(who, text) {
+      const div = document.createElement('div');
+      div.className = 'msg';
+      div.innerHTML = `<b class="mono">${who}</b><div>${text}</div>`;
+      $('transcript').appendChild(div);
+      $('transcript').scrollTop = $('transcript').scrollHeight;
+    }
+
+    function renderRubric(r) {
+      $('pScore').textContent = `${r.overall_score} / 10`;
+      $('rubricBox').innerHTML = `
+        <div class="kv"><span>Technical Depth</span><b class="mono">${r.depth} / 10</b></div>
+        <div class="kv"><span>Clarity</span><b class="mono">${r.clarity} / 10</b></div>
+        <div class="kv"><span>System Trade-offs</span><b class="mono">${r.tradeoffs} / 10</b></div>
+        <div class="kv"><span>Completed Turns</span><b class="mono">${r.turns} (barge-ins: ${r.barge_ins || 0})</b></div>
+      `;
+    }
+
+    function renderWaterfall(w) {
+      $('pMs').textContent = `${w.total_ms} ms`;
+      const tot = Math.max(1, w.total_ms);
+      $('wfBar').innerHTML = `
+        <div style="width:${(w.vad_ms / tot) * 100}%;background:#fbbf24;"></div>
+        <div style="width:${(w.stt_ms / tot) * 100}%;background:#60a5fa;"></div>
+        <div style="width:${(w.ttft_ms / tot) * 100}%;background:#2ef2c8;"></div>
+        <div style="width:${(w.tts_first_byte_ms / tot) * 100}%;background:#a78bfa;"></div>
+      `;
+      $('wfDetails').innerHTML = `
+        <div class="kv"><span>Energy VAD</span><b class="mono">${w.vad_ms} ms</b></div>
+        <div class="kv"><span>Streaming STT</span><b class="mono">${w.stt_ms} ms</b></div>
+        <div class="kv"><span>LLM TTFT</span><b class="mono">${w.ttft_ms} ms</b></div>
+        <div class="kv"><span>TTS First Audio</span><b class="mono">${w.tts_first_byte_ms} ms</b></div>
+      `;
+    }
+
+    function connect() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(`${proto}://${location.host}/ws/interview?track=${$('trackSel').value}`);
+      ws.onopen = () => { $('pWs').textContent = 'live'; };
+      ws.onclose = () => { $('pWs').textContent = 'closed'; };
+      ws.onmessage = (ev) => {
+        const d = JSON.parse(ev.data);
+        if (d.type === 'question') {
+          addMsg('Interviewer', d.text);
+          renderRubric(d.rubric);
+        } else if (d.type === 'turn_complete') {
+          addMsg('Interviewer', d.reply);
+          renderWaterfall(d.waterfall);
+          renderRubric(d.rubric);
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(new SpeechSynthesisUtterance(d.reply));
+          }
+        } else if (d.type === 'barge_in_ack') {
+          addMsg('System', `Barge-in interrupt acknowledged (#${d.barge_ins}) — TTS stream aborted.`);
+          renderRubric(d.rubric);
+        }
+      };
+    }
+
+    function changeTrack() {
+      $('transcript').innerHTML = '';
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'set_track', track: $('trackSel').value }));
+      }
+    }
+
+    function sendAnswer() {
+      const text = $('ansBox').value.trim();
+      if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+      addMsg('Candidate', text);
+      ws.send(JSON.stringify({ type: 'answer', text }));
+    }
+
+    function triggerBargeIn() {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'barge_in' }));
+      }
+    }
+
+    function toggleMic() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { $('micHint').textContent = 'Web Speech API unavailable in this browser; use Send Turn.'; return; }
+      if (recog) { recog.stop(); recog = null; $('btnMic').textContent = 'Speak (Web Speech Mic)'; return; }
+      recog = new SR();
+      recog.lang = 'en-US';
+      recog.onresult = (e) => { $('ansBox').value = e.results[0][0].transcript; sendAnswer(); };
+      recog.onend = () => { recog = null; $('btnMic').textContent = 'Speak (Web Speech Mic)'; };
+      recog.start();
+      $('btnMic').textContent = 'Listening...';
+    }
+
+    connect();
+  </script>
+</body>
+</html>
