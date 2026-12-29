@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: pulsebench
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
